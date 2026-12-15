@@ -4,9 +4,9 @@ English | [中文](README.zh.md)
 
 [![Release](https://img.shields.io/github/v/release/Ellery1999/lyw-dsh-web-search-bocha?label=download&sort=semver)](https://github.com/Ellery1999/lyw-dsh-web-search-bocha/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![dsh](https://img.shields.io/badge/dsh-%5E0.2.0--rc.1-informational)
+![dsh](https://img.shields.io/badge/dsh-%5E0.2.0--rc.1%20%7C%7C%20%5E0.3.0--rc.2-informational)
 
-A [Bocha Web Search](https://open.bocha.cn/) backend for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) — gives the `web_search` tool a working, China-friendly search provider so your agent can actually search the web on **dsh 0.2.0-rc.1 and later** (verified through **0.2.2-rc.5**).
+A [Bocha Web Search](https://open.bocha.cn/) backend for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) — gives the `web_search` tool a working, China-friendly search provider so your agent can actually search the web on **dsh 0.2.0-rc.1 and later** (verified through **0.3.0-rc.2**).
 
 > **This is a compatibility fork of the official Bocha plugin.**
 > Built on [`@bocha-ai/dsh-web-search-bocha`](https://www.npmjs.com/package/@bocha-ai/dsh-web-search-bocha) 0.1.0, published by Bocha ([open.bocha.cn](https://open.bocha.cn/)). The upstream package cannot load on current dsh, so this fork removes exactly the one incompatible dependency and leaves everything else untouched. See [Why this fork exists](#why-this-fork-exists).
@@ -34,7 +34,7 @@ This plugin replaces that backend with Bocha. You get domestic, compliant search
 
 | Requirement | Version |
 |---|---|
-| DeepSeek Harness | **`^0.2.0-rc.1`** (verified on 0.2.0-rc.1, 0.2.1-rc.1, 0.2.1-rc.2 and 0.2.2-rc.5) |
+| DeepSeek Harness | **`^0.2.0-rc.1 \|\| ^0.3.0-rc.2`** (verified on 0.2.0-rc.1, 0.2.1-rc.1, 0.2.1-rc.2, 0.2.2-rc.5 and 0.3.0-rc.2) |
 | Node.js | `^22.19.0` or `>=24.0.0` |
 | Bocha API key | from [open.bocha.cn](https://open.bocha.cn/) |
 
@@ -67,7 +67,9 @@ Prefer the command line? Choose either option below.
 dsh plugin --profile <your-profile> add /absolute/path/to/lyw-dsh-web-search-bocha
 ```
 
-Use your actual Profile name (`desktop`, `web`, `tui`, …). The plugin declares `dsh.bundle`, so the CLI also adds it to your Profile's bundle list.
+Use your actual Profile name (`web`, `tui`, …; see the note below for `desktop`). The plugin declares `dsh.bundle`, so the CLI also adds it to your Profile's bundle list.
+
+> **Starting with dsh 0.3.0, the `desktop` profile is owned exclusively by the Electron application**: a plain terminal `dsh plugin --profile desktop add …` is refused (`profile "desktop" is managed exclusively by the Electron application`). On Desktop use **Settings → Plugins → Add plugin**, or quit DSH, edit `~/.dsh/profiles/desktop/package.json` by hand and run `pnpm install`.
 
 The CLI also accepts the tarball directly:
 
@@ -318,10 +320,11 @@ node tests/load.mjs     # real-machine smoke; SKIP without a dsh runtime, PASS w
 
 ## Compatibility notes
 
-- Tested against **dsh 0.2.0-rc.1, 0.2.1-rc.1, 0.2.1-rc.2 and 0.2.2-rc.5**; the newest result is from the installed 0.2.2-rc.5 Windows desktop runtime.
+- Tested against **dsh 0.2.0-rc.1, 0.2.1-rc.1, 0.2.1-rc.2, 0.2.2-rc.5 and 0.3.0-rc.2**; the newest result is from the installed 0.3.0-rc.2 Windows desktop runtime.
+- **0.3.0-rc.2: no seam change, no plugin code change.** The optional `title` / `description` / `ready?` additions to `WebSearchProvider`, `WebError`, `registerSearchProvider` / `registerFetchProvider`, `credentialRef` and `launchEnvironmentOf` all remain compatible, and `searchProvider` / `fetchProvider` are still `.volatile()` fields read per call. The base `web` row still carries only `fetchProvider: http` (`searchProvider` is chosen per model route), so this bundle's patch keeps restating both keys. `engines.dsh` is widened to `^0.2.0-rc.1 || ^0.3.0-rc.2` (0.2.x stays supported).
 - **0.2.2-rc.5: no seam change, one real bug fixed.** `WebError`, `registerSearchProvider` / `registerFetchProvider`, `credentialRef` and `launchEnvironmentOf` are unchanged, and `searchProvider` / `fetchProvider` are still `.volatile()` fields read per call, so Bocha still registers and still wins. What did change is the provider roster: the base composition registers a second fetch provider beside the anonymous `http` fetcher, which turned this bundle's partial `web` patch row into a broken `web_fetch` ([Trap 3](#trap-3--a-partial-web-row-breaks-web_fetch-on-dsh-022)). `0.2.2-rc.5.1` restates `fetchProvider: http` in the bundle patch; both `web_search` and `web_fetch` were exercised on the real profile afterwards.
 - dsh 0.2.0-rc.1 adds a plugin compatibility gate: `dsh-app-boot` validates the plugin's dsh requirements with `semver.satisfies(runtime, range, { includePrerelease: true })` and **skips the whole bundle** when one fails, reporting `is incompatible with dsh …`.
-- **dsh 0.2.1-rc.1 extends that gate to `engines.dsh`**: once the manifest declares `engines.dsh`, that range is checked **first and alone** (peers are then ignored). **0.2.1-rc.2 leaves this rule unchanged.** This release declares `engines.dsh: "^0.2.0-rc.1"`, which satisfies `0.2.1-rc.2` under `includePrerelease`; `tests/compat.mjs` pins that reasoning.
+- **dsh 0.2.1-rc.1 extends that gate to `engines.dsh`**: once the manifest declares `engines.dsh`, that range is checked **first and alone** (peers are then ignored). **0.2.1-rc.2 leaves this rule unchanged.** This release declares `engines.dsh: "^0.2.0-rc.1 || ^0.3.0-rc.2"`, which satisfies both 0.2.x and 0.3.0-rc.2 under `includePrerelease`; `tests/compat.mjs` pins that reasoning.
 - **The old exact pin reproduces real breakage on 0.2.1-rc.2.** Version `0.2.0-rc.1.1` declared `engines.dsh: "0.2.0-rc.1"`. On rc2, installing that tarball is rejected up front by the plugin preflight (`dsh: installation rejected: … is incompatible with dsh 0.2.1-rc.2 …`), and a profile that already had it installed before the upgrade **skips the whole bundle** at load: `dsh: skipping profile bundle "@lyw/dsh-web-search-bocha": … is incompatible with dsh 0.2.1-rc.2 …`. Its patch never lands, so `web.searchProvider` stays `deepseek-official` and Bocha is not used. `0.2.1-rc.1.1` fixed the range; `0.2.1-rc.2.1` re-verifies the fix on rc2.
 - **What 0.2.1-rc.2 changed around the web seam** (checked by diffing `dsh-v0.2.1-rc.1..dsh-v0.2.1-rc.2` and by a real boot):
   - `WebRuntimeConfig.searchProvider` / `fetchProvider` became schemastery `.volatile()` fields (`Volatile<string | undefined>`), and `web.search()` / `web.fetch()` read `.get()` per call. **Static patch values are unaffected**: schemastery validates the ordinary string first and wraps the result in a stable reference (`createVolatile`), whose `.get()` returns that string. This bundle's `searchProvider: bocha` still resolves and wins (verified with `--dump-config` and the boot probe).
@@ -333,6 +336,20 @@ node tests/load.mjs     # real-machine smoke; SKIP without a dsh runtime, PASS w
 - The upstream package may publish a fixed version; check [npm](https://www.npmjs.com/package/@bocha-ai/dsh-web-search-bocha) before assuming this fork is still needed.
 
 ## Real-machine verification
+
+### DSH 0.3.0-rc.2
+
+Verified on Windows against the installed **0.3.0-rc.2** desktop runtime, in an isolated `DSH_HOME` and a throwaway `compat` profile (the user's profiles were not touched):
+
+| Check | How | Result |
+|---|---|---|
+| Gate math, offline | `node tests/compat.mjs 0.3.0-rc.2` | all checks pass; covers 0.2.x and 0.3.0-rc.2 / 0.3.0 |
+| Packed tarball installs | `dsh plugin --profile compat add …0.3.0-rc.2.1.tgz` | accepted by the 0.3.0-rc.2 install preflight |
+| Bundle patch composes | `dsh --profile compat --dump-config` | `- id: web-search-bocha` present, `web` row carries `searchProvider: bocha`, no `is incompatible` |
+| Provider really registers | boot + probe plugin (`tests/load.mjs`) | a rival `bocha` registration is rejected with `WEB_DUPLICATE_PROVIDER` |
+| Bocha is really selected | same probe (`ctx.web.search()` with no key) | `WEB_PROVIDER_CREDENTIAL_MISSING` with Bocha's own message, not a DeepSeek error |
+
+All 17 checks in `node tests/load.mjs` pass on 0.3.0-rc.2.
 
 ### DSH 0.2.1-rc.2
 
@@ -364,6 +381,6 @@ Verified on Windows against the installed **0.2.2-rc.5** desktop runtime, instal
 
 MIT. Original plugin © 2026 **Bocha** — [`@bocha-ai/dsh-web-search-bocha`](https://www.npmjs.com/package/@bocha-ai/dsh-web-search-bocha), [open.bocha.cn](https://open.bocha.cn/). The upstream `LICENSE` is retained verbatim.
 
-Compatibility adaptation for dsh 0.2.x © 2026 [Ellery1999](https://github.com/Ellery1999).
+Compatibility adaptation for dsh 0.2.x / 0.3.x © 2026 [Ellery1999](https://github.com/Ellery1999).
 
 This fork is not affiliated with or endorsed by Bocha or DeepSeek.

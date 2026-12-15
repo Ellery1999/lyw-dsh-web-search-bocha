@@ -4,9 +4,9 @@
 
 [![Release](https://img.shields.io/github/v/release/Ellery1999/lyw-dsh-web-search-bocha?label=download&sort=semver)](https://github.com/Ellery1999/lyw-dsh-web-search-bocha/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![dsh](https://img.shields.io/badge/dsh-%5E0.2.0--rc.1-informational)
+![dsh](https://img.shields.io/badge/dsh-%5E0.2.0--rc.1%20%7C%7C%20%5E0.3.0--rc.2-informational)
 
-给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 接入 [博查 Web Search](https://open.bocha.cn/) 的搜索后端 —— 让 `web_search` 工具在 **dsh 0.2.0-rc.1 及之后版本**上真正可用（已实测到 **0.2.2-rc.5**），使用国内合规、无需 DeepSeek key 的搜索服务。
+给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 接入 [博查 Web Search](https://open.bocha.cn/) 的搜索后端 —— 让 `web_search` 工具在 **dsh 0.2.0-rc.1 及之后版本**上真正可用（已实测到 **0.3.0-rc.2**），使用国内合规、无需 DeepSeek key 的搜索服务。
 
 > **这是博查官方插件的兼容性适配版（fork）。**
 > 基于博查官方发布的 [`@bocha-ai/dsh-web-search-bocha`](https://www.npmjs.com/package/@bocha-ai/dsh-web-search-bocha) 0.1.0。上游包在当前 dsh 上无法加载，本适配版只移除了那一个不兼容依赖，其余代码原样保留。详见[为什么要做这个适配版](#为什么要做这个适配版)。
@@ -34,7 +34,7 @@ Error: DeepSeek search has no API key for "DEEPSEEK_API_KEY"
 
 | 项目 | 版本 |
 |---|---|
-| DeepSeek Harness | **`^0.2.0-rc.1`**（已实测 0.2.0-rc.1、0.2.1-rc.1、0.2.1-rc.2 与 0.2.2-rc.5） |
+| DeepSeek Harness | **`^0.2.0-rc.1 \|\| ^0.3.0-rc.2`**（已实测 0.2.0-rc.1、0.2.1-rc.1、0.2.1-rc.2、0.2.2-rc.5 与 0.3.0-rc.2） |
 | Node.js | `^22.19.0` 或 `>=24.0.0` |
 | 博查 API Key | 来自 [open.bocha.cn](https://open.bocha.cn/) |
 
@@ -65,7 +65,9 @@ tarball 会解压成真实文件，因此绕开了下面说的 link/junction 陷
 dsh plugin --profile <你的profile> add /absolute/path/to/lyw-dsh-web-search-bocha
 ```
 
-把 `<你的profile>` 换成实际名称（`desktop`、`web`、`tui` 等）。插件声明了 `dsh.bundle`，CLI 会同时把它加进 Profile 的 bundle 列表。
+把 `<你的profile>` 换成实际名称（`web`、`tui` 等；`desktop` 见下方提示）。插件声明了 `dsh.bundle`，CLI 会同时把它加进 Profile 的 bundle 列表。
+
+> **dsh 0.3.0 起，desktop profile 由 Electron 应用独占**：普通终端执行 `dsh plugin --profile desktop add …` 会被拒绝（`profile "desktop" is managed exclusively by the Electron application`）。桌面端请用 Web UI 的「设置 → 插件 → 添加插件」，或在退出 DSH 后手工编辑 `~/.dsh/profiles/desktop/package.json` 并执行 `pnpm install`。
 
 CLI 也可以直接吃 tarball：
 
@@ -315,10 +317,11 @@ node tests/load.mjs     # 真机 smoke；没有 dsh 运行时打印 SKIP，有�
 
 ## 兼容性说明
 
-- 已在 **dsh 0.2.0-rc.1、0.2.1-rc.1、0.2.1-rc.2 与 0.2.2-rc.5** 上实测；最新一次是在本机安装的 0.2.2-rc.5 Windows 桌面运行时上完成的。
+- 已在 **dsh 0.2.0-rc.1、0.2.1-rc.1、0.2.1-rc.2、0.2.2-rc.5 与 0.3.0-rc.2** 上实测；最新一次是在本机安装的 0.3.0-rc.2 Windows 桌面运行时上完成的。
+- **0.3.0-rc.2：接缝未变，插件代码未改。** `WebSearchProvider` 接口（新增的 `title` / `description` / `ready?` 均可选）、`WebError`、`registerSearchProvider` / `registerFetchProvider`、`credentialRef` 与 `launchEnvironmentOf` 均保持兼容，`searchProvider` / `fetchProvider` 仍是每次调用读 `.get()` 的 `.volatile()` 字段。base 的 `web` 行仍只带 `fetchProvider: http`（`searchProvider` 按模型路由选择），本 bundle 的 patch 照旧把两个 key 写全。`engines.dsh` 扩为 `^0.2.0-rc.1 || ^0.3.0-rc.2`（同时保留 0.2.x）。
 - **0.2.2-rc.5：接缝没变，但修掉了一个真实缺陷。** `WebError`、`registerSearchProvider` / `registerFetchProvider`、`credentialRef`、`launchEnvironmentOf` 全部未变，`searchProvider` / `fetchProvider` 仍是每次调用读 `.get()` 的 `.volatile()` 字段，博查照旧注册并胜出。变的是 provider 阵容：base 组合在匿名 `http` 之外又注册了一个抓取 provider，于是本 bundle 那条只写一半的 `web` patch 行暴露成 `web_fetch` 故障（[陷阱 3](#陷阱-3--只写一半的-web-行会让-web_fetch-失效)）。`0.2.2-rc.5.1` 已在 bundle patch 里补全 `fetchProvider: http`，之后在真实 profile 上把 `web_search` 与 `web_fetch` 各跑了一遍。
 - dsh 0.2.0-rc.1 新增了插件兼容性闸门：`dsh-app-boot` 用 `semver.satisfies(runtime, range, { includePrerelease: true })` 校验插件的 dsh 版本要求，不满足就**跳过整个 bundle** 并报 `is incompatible with dsh …`。
-- **dsh 0.2.1-rc.1 把闸门扩展到了 `engines.dsh`**：manifest 一旦声明 `engines.dsh`，就**只查它、且最先查**（peer 随之被忽略）。**0.2.1-rc.2 没有改动这条规则。** 本版本声明 `engines.dsh: "^0.2.0-rc.1"`，在 `includePrerelease` 下满足 `0.2.1-rc.2`；`tests/compat.mjs` 固化了这个判断。
+- **dsh 0.2.1-rc.1 把闸门扩展到了 `engines.dsh`**：manifest 一旦声明 `engines.dsh`，就**只查它、且最先查**（peer 随之被忽略）。**0.2.1-rc.2 没有改动这条规则。** 本版本声明 `engines.dsh: "^0.2.0-rc.1 || ^0.3.0-rc.2"`，在 `includePrerelease` 下满足 0.2.x 与 0.3.0-rc.2；`tests/compat.mjs` 固化了这个判断。
 - **旧版精确钉死版本在 0.2.1-rc.2 上会真实翻车。** `0.2.0-rc.1.1` 声明的是 `engines.dsh: "0.2.0-rc.1"`。在 rc2 上：安装该 tarball 会被插件安装预检直接拒绝（`dsh: installation rejected: … is incompatible with dsh 0.2.1-rc.2 …`）；若某个 profile 在升级前就装过它，加载时会**整个 bundle 被跳过**并报 `dsh: skipping profile bundle "@lyw/dsh-web-search-bocha": … is incompatible with dsh 0.2.1-rc.2 …`，它的 patch 不会生效，`web.searchProvider` 保持 `deepseek-official`，博查不会被使用。`0.2.1-rc.1.1` 已修正范围；`0.2.1-rc.2.1` 在 rc2 上重新验证。
 - **0.2.1-rc.2 在 web seam 周边改了什么**（通过对比 `dsh-v0.2.1-rc.1..dsh-v0.2.1-rc.2` 源码并真机 boot 核实）：
   - `WebRuntimeConfig.searchProvider` / `fetchProvider` 改成了 schemastery 的 `.volatile()` 字段（`Volatile<string | undefined>`），`web.search()` / `web.fetch()` 每次调用读 `.get()`。**静态 patch 值不受影响**：schemastery 先校验普通字符串，再把结果包成稳定引用（`createVolatile`），`.get()` 返回的就是那个字符串。本 bundle 的 `searchProvider: bocha` 依然解析并被选中（已用 `--dump-config` 与 boot 探针双重验证）。
@@ -330,6 +333,20 @@ node tests/load.mjs     # 真机 smoke；没有 dsh 运行时打印 SKIP，有�
 - 上游可能发布修复版本；在假定本适配版仍必要之前，请先查看 [npm](https://www.npmjs.com/package/@bocha-ai/dsh-web-search-bocha)。
 
 ## 真机验证
+
+### DSH 0.3.0-rc.2
+
+在 Windows 上针对本机安装的 **0.3.0-rc.2** 桌面运行时实测，使用隔离的 `DSH_HOME` 与一次性的 `compat` profile（未改动用户 profile）：
+
+| 检查项 | 做法 | 结果 |
+|---|---|---|
+| 闸门计算（离线） | `node tests/compat.mjs 0.3.0-rc.2` | 全部通过；同时覆盖 0.2.x 与 0.3.0-rc.2 / 0.3.0 |
+| 打出的 tarball 可安装 | `dsh plugin --profile compat add …0.3.0-rc.2.1.tgz` | 通过 0.3.0-rc.2 的安装预检 |
+| bundle patch 生效 | `dsh --profile compat --dump-config` | 出现 `- id: web-search-bocha`；`web` 行为 `searchProvider: bocha`；无 `is incompatible` |
+| provider 确实注册 | boot + 探针插件（`tests/load.mjs`） | 再次注册同名 `bocha` 被 `WEB_DUPLICATE_PROVIDER` 拒绝 |
+| 选中的确实是博查 | 同一探针（不带 key 调 `ctx.web.search()`） | 得到 `WEB_PROVIDER_CREDENTIAL_MISSING` 与博查自己的报错，不是 DeepSeek 的错误 |
+
+`node tests/load.mjs` 的 17 项检查在 0.3.0-rc.2 上全部通过。
 
 ### DSH 0.2.1-rc.2
 
@@ -361,6 +378,6 @@ node tests/load.mjs     # 真机 smoke；没有 dsh 运行时打印 SKIP，有�
 
 MIT。原始插件 © 2026 **博查（Bocha）** —— [`@bocha-ai/dsh-web-search-bocha`](https://www.npmjs.com/package/@bocha-ai/dsh-web-search-bocha)，[open.bocha.cn](https://open.bocha.cn/)。上游 `LICENSE` 原样保留。
 
-dsh 0.2.x 兼容性适配 © 2026 [Ellery1999](https://github.com/Ellery1999)。
+dsh 0.2.x / 0.3.x 兼容性适配 © 2026 [Ellery1999](https://github.com/Ellery1999)。
 
 本适配版与博查、DeepSeek 均无隶属或背书关系。

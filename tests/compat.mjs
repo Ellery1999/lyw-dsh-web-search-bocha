@@ -1,7 +1,7 @@
 /**
  * 兼容性闸门核查：用 dsh 的判定逻辑在本机复核本包的 manifest 是否会被插件闸门拦截。
  *
- * 门禁规则（dsh-app-boot/evaluatePluginCompatibility，0.2.1-rc.1 起；0.2.1-rc.2 未改动）：
+ * 门禁规则（dsh-app-boot/evaluatePluginCompatibility，0.2.1-rc.1 起；0.3.0-rc.2 未改动）：
  *   1. manifest 若声明了 `engines.dsh`，则**最先且只查它**（peerDependencies 随之忽略）；
  *   2. 未声明时才逐项检查 peerDependencies 里名字为 `@deepseek-ai/dsh` 或以
  *      `@deepseek-ai/dsh-` 开头的项；
@@ -13,35 +13,71 @@
  * `is incompatible with dsh 0.2.1-rc.2` 并跳过整个 bundle（rc2 的安装预检也会直接拒绝安装）。
  * 0.2.1-rc.1.1 起 engines.dsh 是 `^0.2.0-rc.1`，覆盖 0.2.1-rc.2 —— 这个测试就是防止再犯。
  *
+ * 0.3.0-rc.2 起 engines.dsh 采用 `||` 联合范围，同时保留 0.2.x 支持；
+ * 下限取当前运行版本 `^0.3.0-rc.2`，不提前承诺未验证的 0.3 预发布版。
+ *
  * 用法：node tests/compat.mjs [runtimeVersion]
  */
 import { readFileSync } from 'node:fs'
 
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const runtime = process.argv[2] ?? '0.2.2-rc.5'
+const runtime = process.argv[2] ?? '0.3.0-rc.2'
 
-// 本机不带 semver 依赖，用最小实现覆盖本包会出现的范围形态（^x.y.z-prerelease / 精确版本）。
-function satisfies(version, range) {
-  const parse = (text) => {
-    const match = /^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/.exec(String(text).trim())
-    if (match === null) return null
-    return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), pre: match[4] ?? null }
+// 本机不带 semver 依赖，用最小实现覆盖本包会出现的范围形态
+// （`||` 联合、^x.y.z-prerelease、精确版本），语义对齐 includePrerelease: true。
+function parseVersion(text) {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/.exec(String(text).trim())
+  if (match === null) return null
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    pre: match[4] === undefined ? [] : match[4].split('.').map((part) => /^\d+$/.test(part) ? Number(part) : part),
   }
-  const target = parse(version)
-  const trimmed = String(range).trim()
+}
+
+function compareVersions(a, b) {
+  for (const key of ['major', 'minor', 'patch']) {
+    if (a[key] !== b[key]) return a[key] < b[key] ? -1 : 1
+  }
+  // 没有 prerelease 的版本更高；prerelease 标识符按 semver 逐段比较。
+  if (a.pre.length === 0 && b.pre.length === 0) return 0
+  if (a.pre.length === 0) return 1
+  if (b.pre.length === 0) return -1
+  const length = Math.max(a.pre.length, b.pre.length)
+  for (let i = 0; i < length; i += 1) {
+    if (a.pre[i] === undefined) return -1
+    if (b.pre[i] === undefined) return 1
+    if (a.pre[i] === b.pre[i]) continue
+    if (typeof a.pre[i] === 'number' && typeof b.pre[i] === 'number') return a.pre[i] < b.pre[i] ? -1 : 1
+    if (typeof a.pre[i] === 'number') return -1
+    if (typeof b.pre[i] === 'number') return 1
+    return a.pre[i] < b.pre[i] ? -1 : 1
+  }
+  return 0
+}
+
+function satisfiesClause(version, clause) {
+  const target = parseVersion(version)
+  const trimmed = clause.trim()
   const caret = trimmed.startsWith('^')
-  const lower = parse(trimmed.replace(/^\^/, ''))
+  const lower = parseVersion(trimmed.replace(/^\^/, ''))
   if (target === null || lower === null) return null // 判不了的形态由调用方记为失败
-  if (caret) {
-    if (target.major !== lower.major) return false
-    // includePrerelease：同 major 下，rc 阶段的版本视为满足 ^ 范围。
-    if (target.minor < lower.minor) return false
-    if (target.minor === lower.minor && target.patch < lower.patch) return false
-    return true
-  }
-  // 精确版本：逐位相等才算满足。
-  return target.major === lower.major && target.minor === lower.minor
-    && target.patch === lower.patch && (target.pre ?? null) === (lower.pre ?? null)
+  if (!caret) return compareVersions(target, lower) === 0
+  if (compareVersions(target, lower) < 0) return false
+  // semver 的 caret 上界（exclusive）：0.x 停在下一个 minor，>=1.0 停在下一个 major。
+  const upper = lower.major > 0
+    ? { major: lower.major + 1, minor: 0, patch: 0, pre: [0] }
+    : lower.minor > 0
+      ? { major: 0, minor: lower.minor + 1, patch: 0, pre: [0] }
+      : { major: 0, minor: 0, patch: lower.patch + 1, pre: [0] }
+  return compareVersions(target, upper) < 0
+}
+
+function satisfies(version, range) {
+  const results = String(range).split('||').map((clause) => satisfiesClause(version, clause))
+  if (results.includes(null)) return null
+  return results.some(Boolean)
 }
 
 const enginesDsh = manifest.engines?.dsh
@@ -49,7 +85,7 @@ const peers = manifest.peerDependencies ?? {}
 const gateUsesEngines = typeof enginesDsh === 'string'
 
 console.log(`包版本      ${manifest.version}`)
-console.log(`engines.dsh ${enginesDsh}${gateUsesEngines ? '（0.2.1-rc.1 起参与门禁且优先；0.2.1-rc.2 规则相同）' : '（仅元数据，不参与门禁）'}`)
+console.log(`engines.dsh ${enginesDsh}${gateUsesEngines ? '（0.2.1-rc.1 起参与门禁且优先；0.3.0-rc.2 规则相同）' : '（仅元数据，不参与门禁）'}`)
 console.log(`运行时      ${runtime}`)
 console.log(`受门禁的 peer：${gateUsesEngines ? '（engines.dsh 存在，peer 被忽略）' : Object.entries(peers).filter(([n]) => n.startsWith('@deepseek-ai/dsh')).map(([n, r]) => `${n}@${r}`).join(', ') || '（无）'}`)
 
@@ -61,8 +97,8 @@ const check = (name, ok, detail = '') => {
 
 console.log('\n[闸门判定]')
 if (gateUsesEngines) {
-  check('engines.dsh 是 ^ 范围而不是精确版本（精确版本会在下一个 rc 被闸门拦下）',
-    enginesDsh.startsWith('^'), enginesDsh)
+  check('engines.dsh 的每个 || 分支都是 ^ 范围而不是精确版本（精确版本会在下一个 rc 被闸门拦下）',
+    enginesDsh.split('||').every((clause) => clause.trim().startsWith('^')), enginesDsh)
 } else {
   const unmet = Object.entries(peers)
     .filter(([name]) => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-'))
@@ -71,7 +107,7 @@ if (gateUsesEngines) {
 }
 
 console.log('\n[范围覆盖新旧运行时]')
-for (const candidate of [...new Set(['0.2.0-rc.1', '0.2.0-rc.2', '0.2.1-rc.1', '0.2.1-rc.2', '0.2.2-rc.5', runtime])]) {
+for (const candidate of [...new Set(['0.2.0-rc.1', '0.2.0-rc.2', '0.2.1-rc.1', '0.2.1-rc.2', '0.2.2-rc.5', '0.3.0-rc.2', '0.3.0', runtime])]) {
   const ok = satisfies(candidate, enginesDsh)
   check(`engines.dsh ${enginesDsh} 覆盖 ${candidate}`, ok === true, String(ok))
 }
